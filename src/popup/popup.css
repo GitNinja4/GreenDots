@@ -1,0 +1,21 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Fixed popup dimensions — Chrome clamps to these */
+html, body {
+  width: 380px;
+  height: 560px;
+  overflow: hidden;
+  margin: 0;
+  padding: 0;
+  background-color: #080e1a;
+}
+
+#root {
+  width: 380px;
+  height: 560px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}

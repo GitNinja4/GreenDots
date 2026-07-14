@@ -1,0 +1,35 @@
+# ── Dependencies ──────────────────────────────────────────────────────────────
+node_modules/
+backend/node_modules/
+
+# ── Build output ───────────────────────────────────────────────────────────────
+# dist/ is intentionally NOT ignored — it must be committed so others can
+# load the extension directly without running a local build.
+# If you want to keep dist/ out of git, delete this comment and add: dist/
+
+# ── Environment / Secrets ──────────────────────────────────────────────────────
+# NEVER commit these. Secrets live only in your Vercel dashboard env vars.
+.env
+.env.*
+.env.local
+.env.development
+.env.production
+backend/.env
+backend/.env.*
+
+# ── OS / Editor ───────────────────────────────────────────────────────────────
+.DS_Store
+Thumbs.db
+*.log
+*.log.*
+.vscode/
+.idea/
+
+# ── Vercel local cache ────────────────────────────────────────────────────────
+.vercel
+
+# ── Temporary / misc ──────────────────────────────────────────────────────────
+*.zip
+*.crx
+*.pem
+fix-manifest.mjs.bak

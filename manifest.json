@@ -1,0 +1,89 @@
+{
+  "manifest_version": 3,
+  "name": "GreenDots",
+  "version": "1.0.0",
+  "description": "Automatically track and upload your competitive programming solutions to GitHub with analytics and AI insights.",
+  "icons": {
+    "16": "assets/icon16.png",
+    "32": "assets/icon32.png",
+    "48": "assets/icon48.png",
+    "128": "assets/icon128.png"
+  },
+  "action": {
+    "default_popup": "src/popup/index.html",
+    "default_icon": {
+      "16": "assets/icon16.png",
+      "32": "assets/icon32.png",
+      "48": "assets/icon48.png",
+      "128": "assets/icon128.png"
+    },
+    "default_title": "GreenDots - Code Tracker"
+  },
+  "background": {
+    "service_worker": "src/background/index.ts",
+    "type": "module"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://leetcode.com/*",
+        "https://www.leetcode.com/*"
+      ],
+      "js": ["src/content/leetcode.ts"],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://www.geeksforgeeks.org/*",
+        "https://geeksforgeeks.org/*",
+        "https://practice.geeksforgeeks.org/*"
+      ],
+      "js": ["src/content/gfg.ts"],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://www.hackerrank.com/*",
+        "https://hackerrank.com/*"
+      ],
+      "js": ["src/content/hackerrank.ts"],
+      "run_at": "document_idle"
+    }
+  ],
+  "options_page": "src/options/index.html",
+  "permissions": [
+    "storage",
+    "alarms",
+    "notifications",
+    "identity",
+    "tabs",
+    "activeTab",
+    "scripting",
+    "unlimitedStorage"
+  ],
+  "host_permissions": [
+    "https://leetcode.com/*",
+    "https://www.leetcode.com/*",
+    "https://www.geeksforgeeks.org/*",
+    "https://geeksforgeeks.org/*",
+    "https://practice.geeksforgeeks.org/*",
+    "https://www.hackerrank.com/*",
+    "https://hackerrank.com/*",
+    "https://api.github.com/*",
+    "https://github.com/*",
+    "https://greendots-auth.vercel.app/*"
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": ["assets/*"],
+      "matches": ["<all_urls>"]
+    }
+  ],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'self'"
+  },
+  "oauth2": {
+    "client_id": "Ov23li1R7acMDToXlmVO",
+    "scopes": ["repo", "user:email", "read:user"]
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "greendots-auth-backend",
+  "version": "1.0.0",
+  "description": "Token exchange backend for GreenDots GitHub OAuth",
+  "private": true
+}
