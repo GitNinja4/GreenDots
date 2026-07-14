@@ -396,6 +396,17 @@ async function _processUploadQueue(): Promise<void> {
           ? previousPush.githubFilePath
           : undefined;
 
+      // Normalize root folder: if settings changed (e.g. DSA-Solutions → DSA),
+      // replace the old root in the stored path so uploads go to the right place.
+      if (previousFilePath) {
+        const currentRoot = settings.github.rootFolder || 'DSA-Solutions';
+        const storedRoot  = previousFilePath.split('/')[0];
+        if (storedRoot !== currentRoot) {
+          previousFilePath = previousFilePath.replace(storedRoot, currentRoot);
+          logger.info('Background', `Normalized root: ${storedRoot} → ${currentRoot}`);
+        }
+      }
+
       // If no valid stored path, search GitHub for an existing solution file
       // using the GitHub code search API — this handles the case where old
       // submissions stored HTTP commit URLs instead of file paths.
@@ -432,7 +443,6 @@ async function _processUploadQueue(): Promise<void> {
       if (submission.uploadRetries > 0) {
         await db2.put('submissions', { ...submission, uploadRetries: 0 });
       }
-
       const result = await uploadSubmission(
         submission, auth, repo, settings,
         previousFilePath,
@@ -451,14 +461,35 @@ async function _processUploadQueue(): Promise<void> {
       const errMessage = err instanceof Error ? err.message : 'Unknown error';
       logger.error('Background', `Upload failed for ${submission.id}`, errMessage);
 
-      // Increment retry count
-      const db = await getDatabase();
-      const sub = await db.get('submissions', submission.id);
-      if (sub) {
-        await db.put('submissions', { ...sub, uploadRetries: sub.uploadRetries + 1 });
+      // If 404: the folder path doesn't exist on GitHub.
+      // Clear ALL stale data for this problem — githubFilePath, githubPushed flag,
+      // and retry counters — so the next sync treats it as a completely fresh upload.
+      // This handles: folder rename (DSA-Solutions→DSA), repo rename, or first-time push.
+      if (errMessage.includes('404')) {
+        const dbErr = await getDatabase();
+        const allForProblem = await dbErr.getAllFromIndex('submissions', 'by-problem', submission.problemId);
+        for (const s of allForProblem) {
+          await dbErr.put('submissions', {
+            ...s,
+            githubFilePath: undefined,
+            githubPushed: false,
+            pendingUpload: true,
+            uploadRetries: 0,
+          });
+        }
+        // Also unmark the problem as synced
+        const prob = await dbErr.get('problems', submission.problemId);
+        if (prob) await dbErr.put('problems', { ...prob, githubSynced: false });
+        logger.info('Background', `404: Reset all data for "${submission.problemTitle}" — will push fresh next sync`);
+      } else {
+        // Other errors: increment retry count
+        const db = await getDatabase();
+        const sub = await db.get('submissions', submission.id);
+        if (sub) {
+          await db.put('submissions', { ...sub, uploadRetries: sub.uploadRetries + 1 });
+        }
+        await showUploadFailed(submission.problemTitle, errMessage);
       }
-
-      await showUploadFailed(submission.problemTitle, errMessage);
     }
   }
 

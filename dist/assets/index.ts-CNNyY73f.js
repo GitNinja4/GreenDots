@@ -499,74 +499,38 @@ class GitHubClient {
   async putFile(owner, repo, filePath, content, message, branch, existingSha) {
     const encoded = btoa(unescape(encodeURIComponent(content)));
     const encodedPath = filePath.split("/").map(encodeURIComponent).join("/");
-    const makeBody = (sha) => {
+    const url = `${GITHUB_API_BASE}/repos/${owner}/${repo}/contents/${encodedPath}`;
+    const tryPut = async (sha) => {
       const body = { message, content: encoded, branch };
       if (sha) body.sha = sha;
-      return body;
+      return fetch(url, { method: "PUT", headers: this.headers, body: JSON.stringify(body) });
     };
-    let currentSha = existingSha;
-    for (let attempt = 1; attempt <= 3; attempt++) {
-      const response = await fetch(`${GITHUB_API_BASE}/repos/${owner}/${repo}/contents/${encodedPath}`, {
-        method: "PUT",
-        headers: this.headers,
-        body: JSON.stringify(makeBody(currentSha))
-      });
-      if (response.status === 429 || response.status === 403) {
-        const resetAt = response.headers.get("X-RateLimit-Reset");
-        const waitMs = resetAt ? parseInt(resetAt) * 1e3 - Date.now() + 1e3 : 6e4 * attempt;
-        if (attempt < 3) {
-          await sleep(Math.min(waitMs, 12e4));
-          continue;
-        }
-        throw new Error("GitHub API rate limit exceeded");
-      }
-      if (response.status === 409) {
-        const freshSha = await this.getFileSha(owner, repo, filePath, branch);
-        if (freshSha && attempt < 3) {
-          currentSha = freshSha;
-          await sleep(250 * attempt);
-          continue;
-        }
-        if (attempt < 3) {
-          try {
-            const folder = filePath.substring(0, filePath.lastIndexOf("/"));
-            const fileName = filePath.substring(filePath.lastIndexOf("/") + 1);
-            const encodedFolder = folder.split("/").map(encodeURIComponent).join("/");
-            const listResp = await fetch(`${GITHUB_API_BASE}/repos/${owner}/${repo}/contents/${encodedFolder}?ref=${encodeURIComponent(branch)}`, { headers: this.headers });
-            if (listResp.ok) {
-              const files = await listResp.json();
-              const ext = fileName.includes(".") ? fileName.split(".").pop() : "";
-              const match = files.find(
-                (f) => f.name === fileName || ext && f.name.endsWith(`.${ext}`) && f.name.startsWith("solution") || f.name.startsWith("solution")
-              );
-              if (match) {
-                currentSha = match.sha;
-                await sleep(250 * attempt);
-                continue;
-              }
-            }
-          } catch {
-          }
-          await sleep(250 * attempt);
-          continue;
-        }
-        const errorBody = await response.json().catch(() => ({}));
-        throw new Error(`GitHub API error 409: ${errorBody.message || "SHA conflict"}`);
-      }
-      if (!response.ok) {
-        const errorBody = await response.json().catch(() => ({}));
-        throw new Error(`GitHub API error ${response.status}: ${errorBody.message || response.statusText}`);
-      }
-      if (response.status === 204) return {};
-      const data = await response.json();
-      return {
-        sha: data.commit.sha,
-        message: data.commit.message,
-        url: data.commit.html_url,
-        timestamp: Date.now()
-      };
+    let response = await tryPut(existingSha);
+    if (response.status === 429 || response.status === 403) {
+      const resetAt = response.headers.get("X-RateLimit-Reset");
+      const waitMs = resetAt ? parseInt(resetAt) * 1e3 - Date.now() + 1e3 : 6e4;
+      await sleep(Math.min(waitMs, 12e4));
+      response = await tryPut(existingSha);
     }
-    throw new Error("GitHub putFile failed after retries");
+    if (response.status === 409) {
+      const freshSha = await this.getFileSha(owner, repo, filePath, branch);
+      response = await tryPut(freshSha || void 0);
+    }
+    if (response.status === 404) {
+      response = await tryPut(void 0);
+    }
+    if (!response.ok) {
+      const errorBody = await response.json().catch(() => ({}));
+      throw new Error(`GitHub API error ${response.status}: ${errorBody.message || response.statusText}`);
+    }
+    if (response.status === 204) return {};
+    const data = await response.json();
+    return {
+      sha: data.commit.sha,
+      message: data.commit.message,
+      url: data.commit.html_url,
+      timestamp: Date.now()
+    };
   }
   /** Fetch the current total commit count on a branch to use as a problem number */
   async getCommitCount(owner, repo, branch) {
@@ -591,15 +555,16 @@ class PathBuilder {
   }
   /**
    * Build the folder path.
-   * Format: {root}/{Platform}/{Topic}/{#N. Problem Title}/
-   * e.g.    DSA-Solutions/LeetCode/Arrays/#3. Two Sum
+   * Format: {root}/{Platform}/{Topic}/{NNN. Problem Title}/
+   * e.g.    DSA/LeetCode/Array/001. Two Sum
+   * Note: no '#' — GitHub Contents API misinterprets %23 in URL path segments.
    */
   buildFolderPath(submission, problemNumber) {
     const platform = PLATFORM_NAMES[submission.platform] || submission.platform;
     const topic = this.pickPrimaryTopic(submission.topics);
     const num = String(problemNumber).padStart(3, "0");
     const title = this.sanitizePathComponent(submission.problemTitle);
-    return `${this.rootFolder}/${platform}/${topic}/#${num}. ${title}`;
+    return `${this.rootFolder}/${platform}/${topic}/${num}. ${title}`;
   }
   buildSolutionPath(submission, problemNumber) {
     const folder = this.buildFolderPath(submission, problemNumber);
@@ -677,7 +642,7 @@ ${perfSection}
 <!-- Add your approach, key observations, or edge cases here -->
 
 ---
-*Tracked by [GreenDots](https://github.com/greendots-extension) 🟢*
+*Tracked by [GreenDots](https://github.com/GitNinja4/GreenDots) 🟢*
 `;
 }
 function difficultyPrefix(difficulty) {
@@ -749,8 +714,12 @@ async function uploadSubmission(submission, auth, repo, settings, previousFilePa
   let problemNumber;
   let isImprovement = false;
   if (previousFilePath) {
-    const folderMatch = previousFilePath.match(/^(.+)\//);
-    const numMatch = previousFilePath.match(/#(\d+)\./);
+    const currentRoot = settings.github.rootFolder || "DSA-Solutions";
+    const pathParts = previousFilePath.split("/");
+    const storedRoot = pathParts[0];
+    const normalizedPath = storedRoot !== currentRoot ? previousFilePath.replace(storedRoot, currentRoot) : previousFilePath;
+    const folderMatch = normalizedPath.match(/^(.+)\//);
+    const numMatch = normalizedPath.match(/\/(\d{3})\. /);
     if (folderMatch && numMatch) {
       const folder = folderMatch[1];
       const ext = LANGUAGE_META[enriched.language]?.ext || "txt";
@@ -861,7 +830,7 @@ async function updateRootReadme(auth, repo, stats) {
   const totalHard = stats.byDifficulty.hard ?? 0;
   const readmeContent = `# 🟢 DSA Solutions
 
-> Competitive programming solutions auto-tracked by **[GreenDots](https://github.com/greendots-extension)**
+> Competitive programming solutions auto-tracked by **[GreenDots](https://github.com/GitNinja4/GreenDots)**
 
 ---
 
@@ -905,7 +874,7 @@ ${recentTable || "| — | — | — | — |"}
 
 ---
 
-*🤖 Auto-updated by [GreenDots](https://github.com/greendots-extension) · Last sync: ${(/* @__PURE__ */ new Date()).toISOString().replace("T", " ").slice(0, 16)} UTC*
+*🤖 Auto-updated by [GreenDots](https://github.com/GitNinja4/GreenDots) · Last sync: ${(/* @__PURE__ */ new Date()).toISOString().replace("T", " ").slice(0, 16)} UTC*
 `;
   const existingSha = await client.getFileSha(repo.owner, repo.name, "README.md", repo.defaultBranch);
   await client.putFile(
@@ -4871,6 +4840,14 @@ async function _processUploadQueue() {
       }
       const previousPush = prevSubmissions.filter((s) => s.githubPushed && s.githubFilePath && s.id !== submission.id).sort((a, b) => b.submittedAt - a.submittedAt)[0];
       let previousFilePath = previousPush?.githubFilePath && !previousPush.githubFilePath.startsWith("http") ? previousPush.githubFilePath : void 0;
+      if (previousFilePath) {
+        const currentRoot = settings.github.rootFolder || "DSA-Solutions";
+        const storedRoot = previousFilePath.split("/")[0];
+        if (storedRoot !== currentRoot) {
+          previousFilePath = previousFilePath.replace(storedRoot, currentRoot);
+          logger.info("Background", `Normalized root: ${storedRoot} → ${currentRoot}`);
+        }
+      }
       if (!previousFilePath && previousPush && auth && repo) {
         try {
           const q = `${submission.problemSlug}+in:path+repo:${repo.owner}/${repo.name}`;
@@ -4915,12 +4892,29 @@ async function _processUploadQueue() {
     } catch (err) {
       const errMessage = err instanceof Error ? err.message : "Unknown error";
       logger.error("Background", `Upload failed for ${submission.id}`, errMessage);
-      const db = await getDatabase();
-      const sub = await db.get("submissions", submission.id);
-      if (sub) {
-        await db.put("submissions", { ...sub, uploadRetries: sub.uploadRetries + 1 });
+      if (errMessage.includes("404")) {
+        const dbErr = await getDatabase();
+        const allForProblem = await dbErr.getAllFromIndex("submissions", "by-problem", submission.problemId);
+        for (const s of allForProblem) {
+          await dbErr.put("submissions", {
+            ...s,
+            githubFilePath: void 0,
+            githubPushed: false,
+            pendingUpload: true,
+            uploadRetries: 0
+          });
+        }
+        const prob = await dbErr.get("problems", submission.problemId);
+        if (prob) await dbErr.put("problems", { ...prob, githubSynced: false });
+        logger.info("Background", `404: Reset all data for "${submission.problemTitle}" — will push fresh next sync`);
+      } else {
+        const db = await getDatabase();
+        const sub = await db.get("submissions", submission.id);
+        if (sub) {
+          await db.put("submissions", { ...sub, uploadRetries: sub.uploadRetries + 1 });
+        }
+        await showUploadFailed(submission.problemTitle, errMessage);
       }
-      await showUploadFailed(submission.problemTitle, errMessage);
     }
   }
   try {
@@ -5269,4 +5263,4 @@ async function handleMessage(message) {
 }
 
 export { processUploadQueue };
-//# sourceMappingURL=index.ts-CBXifjhb.js.map
+//# sourceMappingURL=index.ts-CNNyY73f.js.map

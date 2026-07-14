@@ -107,87 +107,51 @@ class GitHubClient {
   ): Promise<GitHubCommitResult> {
     const encoded = btoa(unescape(encodeURIComponent(content)));
     const encodedPath = filePath.split('/').map(encodeURIComponent).join('/');
+    const url = `${GITHUB_API_BASE}/repos/${owner}/${repo}/contents/${encodedPath}`;
 
-    const makeBody = (sha?: string) => {
+    const tryPut = async (sha?: string) => {
       const body: Record<string, unknown> = { message, content: encoded, branch };
       if (sha) body.sha = sha;
-      return body;
+      return fetch(url, { method: 'PUT', headers: this.headers, body: JSON.stringify(body) });
     };
 
-    // First attempt
-    let currentSha = existingSha;
-    for (let attempt = 1; attempt <= 3; attempt++) {
-      const response = await fetch(`${GITHUB_API_BASE}/repos/${owner}/${repo}/contents/${encodedPath}`, {
-        method: 'PUT',
-        headers: this.headers,
-        body: JSON.stringify(makeBody(currentSha)),
-      });
+    let response = await tryPut(existingSha);
 
-      if (response.status === 429 || response.status === 403) {
-        const resetAt = response.headers.get('X-RateLimit-Reset');
-        const waitMs = resetAt ? parseInt(resetAt) * 1000 - Date.now() + 1000 : 60_000 * attempt;
-        if (attempt < 3) { await sleep(Math.min(waitMs, 120_000)); continue; }
-        throw new Error('GitHub API rate limit exceeded');
-      }
-
-      if (response.status === 409) {
-        // SHA mismatch — fetch the current SHA and retry
-        const freshSha = await this.getFileSha(owner, repo, filePath, branch);
-        if (freshSha && attempt < 3) {
-          currentSha = freshSha;
-          await sleep(250 * attempt);
-          continue;
-        }
-
-        // Try listing the parent folder to find the file by extension
-        if (attempt < 3) {
-          try {
-            const folder = filePath.substring(0, filePath.lastIndexOf('/'));
-            const fileName = filePath.substring(filePath.lastIndexOf('/') + 1);
-            const encodedFolder = folder.split('/').map(encodeURIComponent).join('/');
-            const listResp = await fetch(`${GITHUB_API_BASE}/repos/${owner}/${repo}/contents/${encodedFolder}?ref=${encodeURIComponent(branch)}`, { headers: this.headers });
-            if (listResp.ok) {
-              const files = await listResp.json() as Array<{ name: string; sha: string; path: string }>;
-              const ext = fileName.includes('.') ? fileName.split('.').pop() : '';
-              const match = files.find((f) =>
-                f.name === fileName ||
-                (ext && f.name.endsWith(`.${ext}`) && f.name.startsWith('solution')) ||
-                f.name.startsWith('solution'),
-              );
-              if (match) {
-                currentSha = match.sha;
-                await sleep(250 * attempt);
-                continue;
-              }
-            }
-          } catch { /* ignore */ }
-          await sleep(250 * attempt);
-          continue;
-        }
-
-        const errorBody = await response.json().catch(() => ({}));
-        throw new Error(`GitHub API error 409: ${(errorBody as Record<string, string>).message || 'SHA conflict'}`);
-      }
-
-      if (!response.ok) {
-        const errorBody = await response.json().catch(() => ({}));
-        throw new Error(`GitHub API error ${response.status}: ${(errorBody as Record<string, string>).message || response.statusText}`);
-      }
-
-      if (response.status === 204) return {} as GitHubCommitResult;
-
-      const data = await response.json() as {
-        commit: { sha: string; message: string; html_url: string };
-      };
-      return {
-        sha: data.commit.sha,
-        message: data.commit.message,
-        url: data.commit.html_url,
-        timestamp: Date.now(),
-      };
+    // Rate limit
+    if (response.status === 429 || response.status === 403) {
+      const resetAt = response.headers.get('X-RateLimit-Reset');
+      const waitMs = resetAt ? parseInt(resetAt) * 1000 - Date.now() + 1000 : 60_000;
+      await sleep(Math.min(waitMs, 120_000));
+      response = await tryPut(existingSha);
     }
 
-    throw new Error('GitHub putFile failed after retries');
+    // SHA mismatch — fetch current SHA and retry once
+    if (response.status === 409) {
+      const freshSha = await this.getFileSha(owner, repo, filePath, branch);
+      response = await tryPut(freshSha || undefined);
+    }
+
+    // Path not found — retry without SHA (create new file)
+    if (response.status === 404) {
+      response = await tryPut(undefined);
+    }
+
+    if (!response.ok) {
+      const errorBody = await response.json().catch(() => ({}));
+      throw new Error(`GitHub API error ${response.status}: ${(errorBody as Record<string, string>).message || response.statusText}`);
+    }
+
+    if (response.status === 204) return {} as GitHubCommitResult;
+
+    const data = await response.json() as {
+      commit: { sha: string; message: string; html_url: string };
+    };
+    return {
+      sha: data.commit.sha,
+      message: data.commit.message,
+      url: data.commit.html_url,
+      timestamp: Date.now(),
+    };
   }
 
   /** Fetch the current total commit count on a branch to use as a problem number */
@@ -219,15 +183,17 @@ export class PathBuilder {
 
   /**
    * Build the folder path.
-   * Format: {root}/{Platform}/{Topic}/{#N. Problem Title}/
-   * e.g.    DSA-Solutions/LeetCode/Arrays/#3. Two Sum
+   * Format: {root}/{Platform}/{Topic}/{NNN. Problem Title}/
+   * e.g.    DSA/LeetCode/Array/001. Two Sum
+   * Note: no '#' — GitHub Contents API misinterprets %23 in URL path segments.
    */
   buildFolderPath(submission: Submission, problemNumber: number): string {
     const platform = PLATFORM_NAMES[submission.platform] || submission.platform;
     const topic = this.pickPrimaryTopic(submission.topics);
     const num = String(problemNumber).padStart(3, '0');
     const title = this.sanitizePathComponent(submission.problemTitle);
-    return `${this.rootFolder}/${platform}/${topic}/#${num}. ${title}`;
+    // Note: no '#' prefix — GitHub's Contents API misinterprets %23 in path segments
+    return `${this.rootFolder}/${platform}/${topic}/${num}. ${title}`;
   }
 
   buildSolutionPath(submission: Submission, problemNumber: number): string {
@@ -444,19 +410,26 @@ export async function uploadSubmission(
   let isImprovement = false;
 
   if (previousFilePath) {
-    // Re-solve: derive the folder from the stored path (guaranteed correct)
-    // e.g. "DSA-Solutions/LeetCode/Array/#003. Two Sum/solution.cpp"
-    //   → folder = "DSA-Solutions/LeetCode/Array/#003. Two Sum"
-    //   → number = 3
-    const folderMatch = previousFilePath.match(/^(.+)\//);
-    const numMatch    = previousFilePath.match(/#(\d+)\./);
+    // Re-solve: derive the folder from the stored path.
+    // IMPORTANT: if the user renamed their root folder (e.g. DSA-Solutions → DSA),
+    // replace the old root with the current setting so the path stays valid.
+    const currentRoot = settings.github.rootFolder || 'DSA-Solutions';
+
+    // Detect if the stored path uses a different root folder than the current setting
+    const pathParts = previousFilePath.split('/');
+    const storedRoot = pathParts[0];
+    const normalizedPath = storedRoot !== currentRoot
+      ? previousFilePath.replace(storedRoot, currentRoot)
+      : previousFilePath;
+
+    const folderMatch = normalizedPath.match(/^(.+)\//);
+    const numMatch    = normalizedPath.match(/\/(\d{3})\. /);
 
     if (folderMatch && numMatch) {
       const folder = folderMatch[1];
       const ext    = LANGUAGE_META[enriched.language]?.ext || 'txt';
       problemNumber  = parseInt(numMatch[1], 10);
       isImprovement  = true;
-      // Use the same folder but allow language extension to update
       solutionPath = `${folder}/solution.${ext}`;
       readmePath   = `${folder}/README.md`;
     } else {
