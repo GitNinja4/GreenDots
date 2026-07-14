@@ -46,14 +46,11 @@ DSA-Solutions/
 
 ---
 
-## 🖼️ Screenshots
+## 🖼️ Screenshot
 
-| Popup | Dashboard Overview | Problems Tab |
-|-------|-------------------|--------------|
-| <img width="502" height="723" alt="image" src="https://github.com/user-attachments/assets/1006c782-6bec-4bd9-9fef-976657e274c3" />
- | <img width="1582" height="875" alt="image" src="https://github.com/user-attachments/assets/b44168b3-ba55-48a9-bb85-ce59a58206b1" />
- | <img width="1576" height="453" alt="image" src="https://github.com/user-attachments/assets/60c1408f-ca1e-43a8-b680-4165561eace8" />
- |
+<div align="center">
+<img width="380" alt="GreenDots Popup" src="https://github.com/user-attachments/assets/1006c782-6bec-4bd9-9fef-976657e274c3" />
+</div>
 
 ---
 
