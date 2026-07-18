@@ -11,6 +11,7 @@ import type { SubmissionStatus } from '../types/submission';
 export interface ParsedSubmission {
   platformSubmissionId: string;
   problemTitle: string;
+  platformProblemId?: string;
   problemSlug: string;
   problemUrl: string;
   platform: PlatformId;
@@ -64,6 +65,31 @@ export abstract class PlatformParser {
   /** Generate a submission ID from platform and submission id */
   protected makeSubmissionId(submissionId: string): string {
     return `${this.platformId}:${submissionId}`;
+  }
+
+  protected isVisibleElement(el: Element | null): boolean {
+    if (!el) return false;
+    const rect = el.getBoundingClientRect();
+    if (rect.width === 0 && rect.height === 0) return false;
+
+    const style = window.getComputedStyle(el as HTMLElement);
+    return style.display !== 'none' && style.visibility !== 'hidden' && style.opacity !== '0';
+  }
+
+  protected extractPlatformProblemId(text?: string): string | undefined {
+    const value = text?.trim();
+    if (!value) return undefined;
+
+    const directMatch = value.match(/^(?:#\s*)?(\d+)(?:[.\-:\s]|\s+|$)/);
+    if (directMatch) return directMatch[1];
+
+    const problemMatch = value.match(/\b(?:problem|question)\s*#?\s*(\d+)\b/i);
+    if (problemMatch) return problemMatch[1];
+
+    const ordinalMatch = value.match(/^(\d+)(?:st|nd|rd|th)\b/i);
+    if (ordinalMatch) return ordinalMatch[1];
+
+    return undefined;
   }
 }
 

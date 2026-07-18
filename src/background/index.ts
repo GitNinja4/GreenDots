@@ -693,6 +693,7 @@ async function handleSubmissionDetected(payload: SubmissionDetectedPayload): Pro
   const problem: Problem = {
     id: problemId,
     title: raw.problemTitle,
+    platformProblemId: raw.platformProblemId,
     slug: raw.problemSlug,
     platform: raw.platform,
     url: raw.problemUrl,

@@ -129,6 +129,7 @@ function tryExtract(parser: PlatformParser): boolean {
       platformSubmissionId: parsed.platformSubmissionId,
       problemId: `${parsed.platform}:${parsed.problemSlug}`,
       problemTitle: parsed.problemTitle,
+      platformProblemId: parsed.platformProblemId,
       problemSlug: parsed.problemSlug,
       problemUrl: parsed.problemUrl,
       platform: parsed.platform,

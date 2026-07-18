@@ -5,7 +5,7 @@
   (async () => {
     const { onExecute } = await import(
       /* @vite-ignore */
-      chrome.runtime.getURL("assets/gfg.ts-DqDB5-qF.js")
+      chrome.runtime.getURL("assets/hackerrank.ts-bcAJG9R4.js")
     );
     onExecute?.({ perf: { injectTime, loadTime: performance.now() - injectTime } });
   })().catch(console.error);

@@ -687,4 +687,4 @@ const AboutTab = () => {
 const root = document.getElementById("root");
 if (!root) throw new Error("Root element not found");
 createRoot(root).render(/* @__PURE__ */ jsxRuntimeExports.jsx(OptionsApp, {}));
-//# sourceMappingURL=options-Ccg4r_BL.js.map
+//# sourceMappingURL=options-CkO20q_R.js.map

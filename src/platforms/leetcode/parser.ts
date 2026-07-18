@@ -51,17 +51,27 @@ export class LeetCodeParser extends PlatformParser {
   isAcceptedSubmission(document: Document): boolean {
     const selectors = [
       '[data-e2e-locator="submission-result"]',
-      '[class*="result-container"] [class*="accepted"]',
-      '[class*="SubmissionResult"] [class*="accepted"]',
+      '[class*="result-container"]',
+      '[class*="SubmissionResult"]',
       '[class*="submission-result"]',
     ];
+
     for (const sel of selectors) {
       const el = document.querySelector(sel);
-      if (el?.textContent?.trim().toLowerCase().includes('accepted')) return true;
+      if (!this.isVisibleElement(el)) continue;
+      const text = el.textContent?.trim().toLowerCase() ?? '';
+      if (text.includes('accepted')) return true;
     }
-    return Array.from(document.querySelectorAll('span, div, p')).some((el) => {
-      const text = el.textContent?.trim();
-      return text === 'Accepted' && (el as HTMLElement).offsetParent !== null;
+
+    const resultContainer = document.querySelector(
+      '[data-e2e-locator="submission-result"], [class*="result-container"], [class*="submission-result"], [class*="SubmissionResult"]',
+    );
+    if (!this.isVisibleElement(resultContainer)) return false;
+
+    return Array.from(resultContainer.querySelectorAll('span, div, p')).some((el) => {
+      if (!this.isVisibleElement(el)) return false;
+      const text = el.textContent?.trim().toLowerCase() ?? '';
+      return text.includes('accepted') || text.includes('wrong answer') || text.includes('time limit exceeded');
     });
   }
 
@@ -78,6 +88,7 @@ export class LeetCodeParser extends PlatformParser {
 
       // ── Title ─────────────────────────────────────────────────────
       let title = this.formatSlugToTitle(slug);
+      let rawTitle = '';
       const titleSelectors = [
         '[data-cy="question-title"]',
         'a[href*="/problems/"] .mr-2',
@@ -88,12 +99,15 @@ export class LeetCodeParser extends PlatformParser {
         const el = document.querySelector(sel);
         const text = el?.textContent?.trim();
         if (text && text.length > 2 && text.length < 120) {
-          // Strip " - LeetCode" suffix, leading problem numbers like "58. ", and trim
-          const cleaned = text
-            .replace(/\s*[-|]\s*LeetCode.*$/i, '')
-            .replace(/^\d+\.\s*/, '')   // remove "58. " prefix from <title>
+          rawTitle = text.replace(/\s*[-|]\s*LeetCode.*$/i, '').trim();
+          const cleaned = rawTitle
+            .replace(/^\d+\.\s*/, '')
+            .replace(/^#\s*/, '')
             .trim();
-          if (cleaned) { title = cleaned; break; }
+          if (cleaned) {
+            title = cleaned;
+            break;
+          }
         }
       }
 
@@ -129,9 +143,12 @@ export class LeetCodeParser extends PlatformParser {
         .filter((t) => t.length > 1 && t.length < 40)
         .slice(0, 10);
 
+      const platformProblemId = this.extractPlatformProblemId(rawTitle || undefined);
+
       return {
         platformSubmissionId: submissionId,
         problemTitle: title,
+        platformProblemId,
         problemSlug: slug,
         problemUrl: `https://leetcode.com/problems/${slug}/`,
         platform: this.platformId,

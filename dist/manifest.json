@@ -26,7 +26,7 @@
   "content_scripts": [
     {
       "js": [
-        "assets/leetcode.ts-loader-DAlr7RhW.js"
+        "assets/leetcode.ts-loader-BMp14eua.js"
       ],
       "matches": [
         "https://leetcode.com/*",
@@ -36,7 +36,7 @@
     },
     {
       "js": [
-        "assets/gfg.ts-loader-CTzhFmeN.js"
+        "assets/gfg.ts-loader-ll36NkKT.js"
       ],
       "matches": [
         "https://www.geeksforgeeks.org/*",
@@ -47,7 +47,7 @@
     },
     {
       "js": [
-        "assets/hackerrank.ts-loader-Cb97kmT4.js"
+        "assets/hackerrank.ts-loader-DyLiDNPI.js"
       ],
       "matches": [
         "https://www.hackerrank.com/*",
@@ -95,10 +95,10 @@
         "https://www.leetcode.com/*"
       ],
       "resources": [
-        "assets/base-content-DgcSsXLc.js",
-        "assets/base-content-DgcSsXLc.js.map",
-        "assets/leetcode.ts-CZJkuLFK.js",
-        "assets/leetcode.ts-CZJkuLFK.js.map"
+        "assets/base-content-DTIpmTeA.js",
+        "assets/base-content-DTIpmTeA.js.map",
+        "assets/leetcode.ts-6VVKvHHs.js",
+        "assets/leetcode.ts-6VVKvHHs.js.map"
       ],
       "use_dynamic_url": false
     },
@@ -109,10 +109,10 @@
         "https://www.geeksforgeeks.org/*"
       ],
       "resources": [
-        "assets/base-content-DgcSsXLc.js",
-        "assets/base-content-DgcSsXLc.js.map",
-        "assets/gfg.ts-DqDB5-qF.js",
-        "assets/gfg.ts-DqDB5-qF.js.map"
+        "assets/base-content-DTIpmTeA.js",
+        "assets/base-content-DTIpmTeA.js.map",
+        "assets/gfg.ts-8NumJukj.js",
+        "assets/gfg.ts-8NumJukj.js.map"
       ],
       "use_dynamic_url": false
     },
@@ -122,10 +122,10 @@
         "https://www.hackerrank.com/*"
       ],
       "resources": [
-        "assets/base-content-DgcSsXLc.js",
-        "assets/base-content-DgcSsXLc.js.map",
-        "assets/hackerrank.ts-Bj2FzqKp.js",
-        "assets/hackerrank.ts-Bj2FzqKp.js.map"
+        "assets/base-content-DTIpmTeA.js",
+        "assets/base-content-DTIpmTeA.js.map",
+        "assets/hackerrank.ts-bcAJG9R4.js",
+        "assets/hackerrank.ts-bcAJG9R4.js.map"
       ],
       "use_dynamic_url": false
     }

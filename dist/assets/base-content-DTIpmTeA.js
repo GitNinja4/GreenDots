@@ -15,6 +15,24 @@ class PlatformParser {
   makeSubmissionId(submissionId) {
     return `${this.platformId}:${submissionId}`;
   }
+  isVisibleElement(el) {
+    if (!el) return false;
+    const rect = el.getBoundingClientRect();
+    if (rect.width === 0 && rect.height === 0) return false;
+    const style = window.getComputedStyle(el);
+    return style.display !== "none" && style.visibility !== "hidden" && style.opacity !== "0";
+  }
+  extractPlatformProblemId(text) {
+    const value = text?.trim();
+    if (!value) return void 0;
+    const directMatch = value.match(/^(?:#\s*)?(\d+)(?:[.\-:\s]|\s+|$)/);
+    if (directMatch) return directMatch[1];
+    const problemMatch = value.match(/\b(?:problem|question)\s*#?\s*(\d+)\b/i);
+    if (problemMatch) return problemMatch[1];
+    const ordinalMatch = value.match(/^(\d+)(?:st|nd|rd|th)\b/i);
+    if (ordinalMatch) return ordinalMatch[1];
+    return void 0;
+  }
 }
 
 const processed = /* @__PURE__ */ new Set();
@@ -110,6 +128,7 @@ function tryExtract(parser) {
       platformSubmissionId: parsed.platformSubmissionId,
       problemId: `${parsed.platform}:${parsed.problemSlug}`,
       problemTitle: parsed.problemTitle,
+      platformProblemId: parsed.platformProblemId,
       problemSlug: parsed.problemSlug,
       problemUrl: parsed.problemUrl,
       platform: parsed.platform,
@@ -187,4 +206,4 @@ function startObserver(parser) {
 }
 
 export { PlatformParser as P, startObserver as s };
-//# sourceMappingURL=base-content-DgcSsXLc.js.map
+//# sourceMappingURL=base-content-DTIpmTeA.js.map

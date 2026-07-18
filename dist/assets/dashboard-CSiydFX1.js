@@ -26885,4 +26885,4 @@ const ActivityHeatmap = ({ heatmap }) => {
 const root = document.getElementById("root");
 if (!root) throw new Error("Root element not found");
 createRoot(root).render(/* @__PURE__ */ jsxRuntimeExports.jsx(DashboardApp, {}));
-//# sourceMappingURL=dashboard-BX6zMhlU.js.map
+//# sourceMappingURL=dashboard-CSiydFX1.js.map

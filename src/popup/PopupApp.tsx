@@ -296,7 +296,7 @@ const RecentSubmissions: React.FC = () => {
                 {PLATFORM_NAMES[sub.platform as keyof typeof PLATFORM_NAMES] || sub.platform} · {timeAgo(sub.submittedAt)}
               </p>
             </div>
-            <Badge variant={sub.difficulty as 'easy' | 'medium' | 'hard'}>
+            <Badge variant={sub.difficulty === 'unknown' ? 'default' : sub.difficulty as 'easy' | 'medium' | 'hard'}>
               {capitalize(sub.difficulty)}
             </Badge>
           </li>

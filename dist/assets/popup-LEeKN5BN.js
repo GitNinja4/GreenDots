@@ -237,7 +237,7 @@ const RecentSubmissions = () => {
               timeAgo(sub.submittedAt)
             ] })
           ] }),
-          /* @__PURE__ */ jsxRuntimeExports.jsx(Badge, { variant: sub.difficulty, children: capitalize(sub.difficulty) })
+          /* @__PURE__ */ jsxRuntimeExports.jsx(Badge, { variant: sub.difficulty === "unknown" ? "default" : sub.difficulty, children: capitalize(sub.difficulty) })
         ]
       },
       sub.id
@@ -280,4 +280,4 @@ const SetupScreen = ({ onOpenSettings }) => /* @__PURE__ */ jsxRuntimeExports.js
 const root = document.getElementById("root");
 if (!root) throw new Error("Root element not found");
 createRoot(root).render(/* @__PURE__ */ jsxRuntimeExports.jsx(PopupApp, {}));
-//# sourceMappingURL=popup-D_AJu668.js.map
+//# sourceMappingURL=popup-LEeKN5BN.js.map

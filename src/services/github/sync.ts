@@ -174,6 +174,15 @@ class GitHubClient {
 
 // ── Path builder ───────────────────────────────────────────────────────────
 
+function extractNumericProblemId(value?: string): number | undefined {
+  const match = value?.trim().match(/(\d+)/);
+  return match ? parseInt(match[1], 10) : undefined;
+}
+
+function resolveProblemNumber(submission: Submission): number | undefined {
+  return extractNumericProblemId(submission.platformProblemId);
+}
+
 export class PathBuilder {
   private rootFolder: string;
 
@@ -183,32 +192,33 @@ export class PathBuilder {
 
   /**
    * Build the folder path.
-   * Format: {root}/{Platform}/{Topic}/{NNN. Problem Title}/
-   * e.g.    DSA/LeetCode/Array/001. Two Sum
+   * Format: {root}/{Platform}/{Topic}/{Problem Title}/
+   * or {root}/{Platform}/{Topic}/{NNN. Problem Title}/ when a platform number is available.
    * Note: no '#' — GitHub Contents API misinterprets %23 in URL path segments.
    */
-  buildFolderPath(submission: Submission, problemNumber: number): string {
+  buildFolderPath(submission: Submission, problemNumber?: number): string {
     const platform = PLATFORM_NAMES[submission.platform] || submission.platform;
     const topic = this.pickPrimaryTopic(submission.topics);
-    const num = String(problemNumber).padStart(3, '0');
     const title = this.sanitizePathComponent(submission.problemTitle);
-    // Note: no '#' prefix — GitHub's Contents API misinterprets %23 in path segments
-    return `${this.rootFolder}/${platform}/${topic}/${num}. ${title}`;
+    const prefix = problemNumber != null ? `${String(problemNumber).padStart(3, '0')}. ` : '';
+    return `${this.rootFolder}/${platform}/${topic}/${prefix}${title}`;
   }
 
-  buildSolutionPath(submission: Submission, problemNumber: number): string {
+  buildSolutionPath(submission: Submission, problemNumber?: number): string {
     const folder = this.buildFolderPath(submission, problemNumber);
     const ext = LANGUAGE_META[submission.language]?.ext || 'txt';
     return `${folder}/solution.${ext}`;
   }
 
-  buildMetadataPath(submission: Submission, problemNumber: number): string {
+  buildMetadataPath(submission: Submission, problemNumber?: number): string {
     return `${this.buildFolderPath(submission, problemNumber)}/metadata.json`;
   }
 
-  buildReadmePath(submission: Submission, problemNumber: number): string {
+  buildReadmePath(submission: Submission, problemNumber?: number): string {
     return `${this.buildFolderPath(submission, problemNumber)}/README.md`;
-  }  private pickPrimaryTopic(topics: string[]): string {
+  }
+
+  private pickPrimaryTopic(topics: string[]): string {
     if (topics.length === 0) return 'Misc';
     const primary = topics[0];
     return this.sanitizePathComponent(
@@ -227,13 +237,13 @@ export class PathBuilder {
 
 // ── README generator ───────────────────────────────────────────────────────
 
-function generateReadme(submission: Submission, problemNumber: number, isImprovement = false): string {
+function generateReadme(submission: Submission, problemNumber?: number, isImprovement = false): string {
   const langName = LANGUAGE_META[submission.language]?.name || submission.language;
   const langExt  = LANGUAGE_META[submission.language]?.ext  || 'txt';
   const date = new Date(submission.submittedAt).toLocaleDateString('en-US', {
     year: 'numeric', month: 'long', day: 'numeric',
   });
-  const platform = PLATFORM_NAMES[submission.platform];
+  const platform = PLATFORM_NAMES[submission.platform] || submission.platform;
   const diff     = submission.difficulty === 'unknown' ? null : submission.difficulty.charAt(0).toUpperCase() + submission.difficulty.slice(1);
   const diffEmoji = ({ easy: '🟢', medium: '🟡', hard: '🔴' } as Record<string, string>)[submission.difficulty] ?? null;
   const diffDisplay = diff ? `${diffEmoji} ${diff}` : '—';
@@ -241,24 +251,12 @@ function generateReadme(submission: Submission, problemNumber: number, isImprove
     ? submission.topics.map((t) => `\`${t}\``).join(' · ')
     : '—';
 
-  const perfRows = [
-    submission.runtime
-      ? `| ⏱ Runtime  | \`${submission.runtime}\` | ${submission.runtimePercentile != null ? `Beats ${submission.runtimePercentile.toFixed(1)}%` : '—'} |`
-      : null,
-    submission.memory
-      ? `| 💾 Memory   | \`${submission.memory}\`  | ${submission.memoryPercentile  != null ? `Beats ${submission.memoryPercentile.toFixed(1)}%`  : '—'} |`
-      : null,
-  ].filter(Boolean).join('\n');
-
-  const perfSection = perfRows
-    ? `\n## ⚡ Performance\n\n| Metric | Value | Percentile |\n|--------|-------|------------|\n${perfRows}\n`
-    : '';
-
   const improvementNote = isImprovement
     ? `\n> 🔄 **Improved solution** — see [commit history](${submission.problemUrl}) for the previous attempt.\n`
     : '';
 
-  return `# ${diffEmoji ?? '⚡'} #${problemNumber}. ${submission.problemTitle}
+  const headingNumber = problemNumber != null ? `#${problemNumber}. ` : '';
+  return `# ${diffEmoji ?? '⚡'} ${headingNumber}${submission.problemTitle}
 
 > **[${platform}](${submission.problemUrl})** · ${diffDisplay} · ${isImprovement ? 'Improved on' : 'Solved on'} ${date}
 ${improvementNote}
@@ -270,7 +268,7 @@ ${improvementNote}
 | 🏷 **Difficulty** | ${diffDisplay} |
 | 🧩 **Topics** | ${topicBadges} |
 | 💻 **Language** | ${langName} |
-| 🔢 **Solve #** | #${problemNumber} in this repo |
+| 🔢 **Solve #** | ${problemNumber != null ? `#${problemNumber} in this repo` : 'Platform problem number unavailable'} |
 ${submission.runtime ? `| ⏱ **Runtime** | ${submission.runtime}${submission.runtimePercentile != null ? ` (beats ${submission.runtimePercentile.toFixed(1)}%)` : ''} |` : ''}
 ${submission.memory  ? `| 💾 **Memory**  | ${submission.memory}${submission.memoryPercentile   != null ? ` (beats ${submission.memoryPercentile.toFixed(1)}%)`  : ''} |` : ''}
 
@@ -279,7 +277,7 @@ ${submission.memory  ? `| 💾 **Memory**  | ${submission.memory}${submission.me
 \`\`\`${langExt}
 ${submission.code}
 \`\`\`
-${perfSection}
+
 ## 📝 Notes
 
 <!-- Add your approach, key observations, or edge cases here -->
@@ -301,34 +299,37 @@ function difficultyPrefix(difficulty: string): string {
   }
 }
 
-function generateCommitMessage(submission: Submission, problemNumber: number): string {
+function generateCommitMessage(submission: Submission, problemNumber?: number): string {
   const lang     = LANGUAGE_META[submission.language]?.name ?? submission.language;
-  const platform = PLATFORM_NAMES[submission.platform];
+  const platform = PLATFORM_NAMES[submission.platform] || submission.platform;
   const prefix   = difficultyPrefix(submission.difficulty);
   const diff     = submission.difficulty !== 'unknown'
     ? ` [${submission.difficulty.charAt(0).toUpperCase() + submission.difficulty.slice(1)}]`
     : '';
   const topics   = submission.topics.slice(0, 2).join(', ');
   const topicStr = topics ? ` (${topics})` : '';
-  return `${prefix} #${problemNumber} · ${submission.problemTitle}${diff} · ${lang} · ${platform}${topicStr}`;
+  const numberPart = problemNumber != null ? ` #${problemNumber}` : '';
+  return `${prefix}${numberPart} · ${submission.problemTitle}${diff} · ${lang} · ${platform}${topicStr}`;
 }
 
-function generateReadmeCommitMessage(submission: Submission, problemNumber: number): string {
+function generateReadmeCommitMessage(submission: Submission, problemNumber?: number): string {
   const diff = submission.difficulty !== 'unknown'
     ? ` [${submission.difficulty.charAt(0).toUpperCase() + submission.difficulty.slice(1)}]`
     : '';
-  return `📝 Add notes · #${problemNumber} ${submission.problemTitle}${diff}`;
+  const numberPart = problemNumber != null ? ` #${problemNumber}` : '';
+  return `📝 Add notes${numberPart} ${submission.problemTitle}${diff}`;
 }
 
 /** Commit message when re-solving an already-solved problem */
-function generateImprovementCommitMessage(submission: Submission, problemNumber: number): string {
+function generateImprovementCommitMessage(submission: Submission, problemNumber?: number): string {
   const lang     = LANGUAGE_META[submission.language]?.name ?? submission.language;
-  const platform = PLATFORM_NAMES[submission.platform];
+  const platform = PLATFORM_NAMES[submission.platform] || submission.platform;
   const diff     = submission.difficulty !== 'unknown'
     ? ` [${submission.difficulty.charAt(0).toUpperCase() + submission.difficulty.slice(1)}]`
     : '';
   const perf = submission.runtime ? ` · ${submission.runtime}` : '';
-  return `🔄 Improved #${problemNumber} · ${submission.problemTitle}${diff} · ${lang} · ${platform}${perf}`;
+  const numberPart = problemNumber != null ? ` #${problemNumber}` : '';
+  return `🔄 Improved${numberPart} · ${submission.problemTitle}${diff} · ${lang} · ${platform}${perf}`;
 }
 
 // ── Code fetcher (LeetCode GraphQL) ────────────────────────────────────────
@@ -406,7 +407,7 @@ export async function uploadSubmission(
   // ── Determine paths ──────────────────────────────────────────────────────
   let solutionPath: string;
   let readmePath: string;
-  let problemNumber: number;
+  let problemNumber: number | undefined;
   let isImprovement = false;
 
   if (previousFilePath) {
@@ -433,15 +434,12 @@ export async function uploadSubmission(
       solutionPath = `${folder}/solution.${ext}`;
       readmePath   = `${folder}/README.md`;
     } else {
-      // Couldn't parse existing path — fall back to new entry
-      const commitCount = await client.getCommitCount(repo.owner, repo.name, repo.defaultBranch);
-      problemNumber = Math.floor(commitCount / 2) + 1;
+      problemNumber = resolveProblemNumber(enriched);
       solutionPath  = pathBuilder.buildSolutionPath(enriched, problemNumber);
       readmePath    = pathBuilder.buildReadmePath(enriched, problemNumber);
     }
   } else {
-    const commitCount = await client.getCommitCount(repo.owner, repo.name, repo.defaultBranch);
-    problemNumber = Math.floor(commitCount / 2) + 1;
+    problemNumber = resolveProblemNumber(enriched);
     solutionPath  = pathBuilder.buildSolutionPath(enriched, problemNumber);
     readmePath    = pathBuilder.buildReadmePath(enriched, problemNumber);
   }
@@ -453,7 +451,7 @@ export async function uploadSubmission(
     : generateCommitMessage(enriched, problemNumber);
 
   const readmeMessage = isImprovement
-    ? `📝 Update solution · #${problemNumber} ${enriched.problemTitle}`
+    ? `📝 Update solution${problemNumber != null ? ` · #${problemNumber}` : ''} ${enriched.problemTitle}`
     : generateReadmeCommitMessage(enriched, problemNumber);
 
   // Fetch existing SHAs — check new path, then stored previous path, then scan folder

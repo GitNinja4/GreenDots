@@ -48,17 +48,15 @@ export class HackerRankParser extends PlatformParser {
       '.congratulations-message',
       '.result-state-pass',
       '[class*="success"][class*="result"]',
-      '[class*="solved"]',
-      '.challenges-list-view-item.solved',
     ];
     for (const sel of successSelectors) {
-      if (document.querySelector(sel)) return true;
+      const el = document.querySelector(sel);
+      if (this.isVisibleElement(el)) return true;
     }
-    // Score-based: full score achieved
-    const scoreEl = document.querySelector('.score-container, [class*="score"]');
-    if (scoreEl) {
+
+    const scoreEl = document.querySelector('.score-container');
+    if (this.isVisibleElement(scoreEl)) {
       const text = scoreEl.textContent ?? '';
-      // "10/10" or "100/100" — all test cases passed
       const m = text.match(/(\d+)\s*\/\s*(\d+)/);
       if (m && m[1] === m[2] && parseInt(m[1]) > 0) return true;
     }
@@ -78,8 +76,12 @@ export class HackerRankParser extends PlatformParser {
         document.querySelector('[class*="challenge-name"]') ||
         document.querySelector('h1') ||
         document.querySelector('title');
-      const title = (titleEl?.textContent?.trim() ?? this.formatSlugToTitle(slug))
+      const rawTitle = (titleEl?.textContent?.trim() ?? this.formatSlugToTitle(slug))
         .replace(/\s*[-|]\s*HackerRank.*$/i, '').trim();
+      const title = rawTitle
+        .replace(/^\d+\.\s*/, '')
+        .replace(/^#\s*/, '')
+        .trim();
 
       // ── Language ──────────────────────────────────────────────────
       const language = this.detectLanguage(document, url);
@@ -104,6 +106,7 @@ export class HackerRankParser extends PlatformParser {
       return {
         platformSubmissionId: `${slug}-${Date.now()}`,
         problemTitle: title,
+        platformProblemId: this.extractPlatformProblemId(rawTitle),
         problemSlug: slug,
         problemUrl: `https://www.hackerrank.com/challenges/${slug}/problem`,
         platform: this.platformId,

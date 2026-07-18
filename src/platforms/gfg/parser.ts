@@ -13,17 +13,19 @@ import { PlatformParser, type ParsedSubmission } from '../base';
 import type { Language } from '../../types/platform';
 
 const GFG_LANG_MAP: Record<string, Language> = {
-  'c++': 'cpp', 'c++ 14': 'cpp', 'c++ 17': 'cpp', 'cpp': 'cpp',
+  'c++': 'cpp', 'c++14': 'cpp', 'c++17': 'cpp', 'c++20': 'cpp', 'cpp': 'cpp',
+  'cpp14': 'cpp', 'cpp17': 'cpp', 'cpp20': 'cpp',
   'c': 'c',
-  'java': 'java', 'java 8': 'java',
-  'python': 'python3', 'python3': 'python3', 'python 3': 'python3',
-  'javascript': 'javascript', 'js': 'javascript',
+  'java': 'java', 'java 8': 'java', 'java 11': 'java', 'java 17': 'java',
+  'python': 'python3', 'python3': 'python3', 'python 3': 'python3', 'python2': 'python3', 'python 2': 'python3', 'py': 'python3',
+  'javascript': 'javascript', 'js': 'javascript', 'node.js': 'javascript', 'nodejs': 'javascript',
+  'typescript': 'typescript', 'ts': 'typescript',
   'go': 'go', 'golang': 'go',
   'ruby': 'ruby',
   'php': 'php',
   'swift': 'swift',
   'kotlin': 'kotlin',
-  'csharp': 'csharp', 'c#': 'csharp',
+  'csharp': 'csharp', 'c#': 'csharp', 'c sharp': 'csharp',
   'scala': 'scala',
   'rust': 'rust',
 };
@@ -41,7 +43,6 @@ export class GFGParser extends PlatformParser {
   }
 
   isAcceptedSubmission(document: Document): boolean {
-    // GFG 2024: result modal or verdict area
     const resultSelectors = [
       '.result-modal__result',
       '[class*="resultContent"]',
@@ -49,16 +50,27 @@ export class GFGParser extends PlatformParser {
       '[class*="verdict"]',
       '#result-modal',
       '[class*="correct"]',
+      '[class*="accepted"]',
+      '[class*="success"]',
+      '[id*="result"]',
     ];
+
     for (const sel of resultSelectors) {
       const el = document.querySelector(sel);
-      if (!el) continue;
+      if (!this.isVisibleElement(el)) continue;
       const text = el.textContent?.toLowerCase() ?? '';
-      if (text.includes('correct') || text.includes('solved') || text.includes('accepted')) {
+      if (
+        text.includes('correct') ||
+        text.includes('accepted') ||
+        text.includes('success') ||
+        text.includes('passed')
+      ) {
         return true;
       }
     }
-    return false;
+
+    const bodyText = document.body?.textContent?.toLowerCase() ?? '';
+    return bodyText.includes('accepted') || bodyText.includes('correct answer');
   }
 
   extractSubmission(document: Document, url: string): ParsedSubmission | null {
@@ -71,10 +83,18 @@ export class GFGParser extends PlatformParser {
       const titleEl =
         document.querySelector('.problem-statement h1') ||
         document.querySelector('[class*="problem-title"]') ||
+        document.querySelector('.problem-header h1') ||
         document.querySelector('h1') ||
         document.querySelector('title');
-      const title = (titleEl?.textContent?.trim() ?? this.formatSlugToTitle(slug))
-        .replace(/\s*[-|]\s*GeeksForGeeks.*$/i, '').trim();
+      const rawTitle = (titleEl?.textContent?.trim() ?? this.formatSlugToTitle(slug))
+        .replace(/\s*[-|]\s*GeeksForGeeks.*$/i, '')
+        .replace(/\s*\|\s*.*$/i, '')
+        .trim();
+      const title = rawTitle
+        .replace(/^\d+\.\s*/, '')
+        .replace(/^#\s*/, '')
+        .replace(/\s+/g, ' ')
+        .trim();
 
       // ── Language ──────────────────────────────────────────────────
       const language = this.detectLanguage(document);
@@ -83,11 +103,7 @@ export class GFGParser extends PlatformParser {
       const code = this.extractCode(document);
 
       // ── Difficulty ────────────────────────────────────────────────
-      const diffEl =
-        document.querySelector('.difficulty') ||
-        document.querySelector('[class*="difficulty"]') ||
-        document.querySelector('.pill');
-      const difficulty = this.normalizeDifficulty(diffEl?.textContent ?? '');
+      const difficulty = this.extractDifficulty(document);
 
       // ── Topics ────────────────────────────────────────────────────
       const topicEls = document.querySelectorAll('.tag, [class*="tag"], .badge, [class*="topic"]');
@@ -99,6 +115,7 @@ export class GFGParser extends PlatformParser {
       return {
         platformSubmissionId: `${slug}-${Date.now()}`,
         problemTitle: title,
+        platformProblemId: this.extractPlatformProblemId(rawTitle),
         problemSlug: slug,
         problemUrl: url.split('?')[0],
         platform: this.platformId,
@@ -115,37 +132,62 @@ export class GFGParser extends PlatformParser {
     }
   }
 
-  private detectLanguage(document: Document): Language {
-    // 1. Active tab in the code-view tabs (shows current language)
-    const activeTab =
-      document.querySelector('.code-view-tabs .active') ||
-      document.querySelector('[class*="tab"][class*="active"]') ||
-      document.querySelector('[class*="selectedLang"]');
-    if (activeTab?.textContent?.trim()) {
-      const lang = this.normalizeLanguage(activeTab.textContent.trim());
-      if (lang !== 'unknown') return lang;
+  private extractDifficulty(document: Document): Difficulty {
+    const difficultySelectors = [
+      '.difficulty',
+      '[class*="difficulty"]',
+      '.pill',
+      '.difficulty-level',
+      '.problem-difficulty',
+      '.difficulty-tag',
+      '.level',
+      '[data-test*="difficulty"]',
+    ];
+
+    for (const selector of difficultySelectors) {
+      const el = document.querySelector(selector);
+      const text = el?.textContent?.trim() ?? '';
+      const difficulty = this.normalizeDifficulty(text);
+      if (difficulty !== 'unknown') return difficulty;
     }
 
-    // 2. Language dropdown selected value
-    const dropdownSelectors = [
-      'select[name="language"] option:checked',
-      'select[id*="lang"] option:checked',
+    const pageText = document.body.innerText || document.body.textContent || '';
+    const match = pageText.match(/\bDifficulty[:\s]*([A-Za-z]+)\b/i) || pageText.match(/\b(Easy|Medium|Hard)\b/i);
+    if (match) {
+      return this.normalizeDifficulty(match[1]);
+    }
+
+    return 'unknown';
+  }
+
+  private detectLanguage(document: Document): Language {
+    const probes = [
+      '.code-view-tabs .active',
+      '[class*="tab"][class*="active"]',
+      '[class*="selectedLang"]',
+      '[class*="lang"][class*="active"]',
       '.language-dropdown .selected',
-      '[class*="language"] [class*="selected"]',
-      // GFG 2024 uses a custom dropdown
       '[class*="languageDropdown"] [class*="value"]',
       '[class*="lang-dropdown"] [class*="value"]',
+      '[class*="editor-language"]',
+      '[data-lang]',
+      '[data-language]',
+      'select[name="language"] option:checked',
+      'select[id*="lang"] option:checked',
+      'select[id*="language"] option:checked',
+      'select[class*="language"] option:checked',
     ];
-    for (const sel of dropdownSelectors) {
-      const el = document.querySelector(sel);
-      const text = el?.textContent?.trim() ?? (el as HTMLOptionElement)?.value ?? '';
+
+    for (const selector of probes) {
+      const el = document.querySelector(selector);
+      if (!el || !this.isVisibleElement(el)) continue;
+      const text = el.textContent?.trim() ?? (el as HTMLOptionElement)?.value ?? '';
       if (text) {
         const lang = this.normalizeLanguage(text);
         if (lang !== 'unknown') return lang;
       }
     }
 
-    // 3. ACE editor data-lang attribute
     const aceContainer = document.querySelector('[class*="ace_editor"]');
     if (aceContainer) {
       const dataLang = aceContainer.getAttribute('data-lang') ??
@@ -154,7 +196,6 @@ export class GFGParser extends PlatformParser {
         const lang = this.normalizeLanguage(dataLang);
         if (lang !== 'unknown') return lang;
       }
-      // Infer from ACE mode class: ace_mode-cpp, ace_mode-java etc.
       const classes = Array.from(aceContainer.classList);
       for (const cls of classes) {
         const m = cls.match(/^(?:ace_mode-|lang-)(.+)/);
@@ -165,11 +206,47 @@ export class GFGParser extends PlatformParser {
       }
     }
 
-    // 4. Scan all option/button text for an exact language match
-    const allOptions = document.querySelectorAll('option, [role="option"], [class*="lang-item"]');
-    for (const el of allOptions) {
-      const text = el.textContent?.trim().toLowerCase() ?? '';
-      if (GFG_LANG_MAP[text]) return GFG_LANG_MAP[text];
+    const code = this.extractCode(document);
+    const inferredFromCode = this.inferLanguageFromCode(code);
+    if (inferredFromCode !== 'unknown') return inferredFromCode;
+
+    return 'unknown';
+  }
+
+  private inferLanguageFromCode(code: string): Language {
+    const text = code.trim();
+    if (!text) return 'unknown';
+
+    const lower = text.toLowerCase();
+    if (/^\s*#include\b|\bstd::|\bcout<<|\bcin>>|\busing namespace std\b/.test(text)) {
+      return 'cpp';
+    }
+    if (/\bfunc main\(|\bpackage \w+\b/.test(text) && /\bprintln!\b|\bfn \w+\(/.test(text)) {
+      return 'rust';
+    }
+    if (/\b(public class|System\.out\.println|String \[\] args|import java\.|@Override)\b/.test(text)) {
+      return 'java';
+    }
+    if (/\bdef [a-zA-Z_][a-zA-Z0-9_]*\(|\bprint\(|\bimport (sys|math|re|json|collections)\b/.test(lower)) {
+      return 'python3';
+    }
+    if (/\bconsole\.log\b|\bfunction [a-zA-Z_]|\b(?:let|const|var) [a-zA-Z_]/.test(lower)) {
+      return 'javascript';
+    }
+    if (/\bimport \w+ from ['"].+['"]|\btype [A-Za-z0-9_]+ =/.test(lower)) {
+      return 'typescript';
+    }
+    if (/\bpackage [a-zA-Z0-9_.]+;|\bfun main\(/.test(text) && /\bval |\bvar |:\s*Int\b|:\s*String\b/.test(text)) {
+      return 'kotlin';
+    }
+    if (/\bpackage [a-zA-Z0-9_.]+;/.test(text) && /\bpublic static void main\b/.test(text)) {
+      return 'java';
+    }
+    if (/\bfunc main\(|\bimport \w+\b/.test(text) && /\bfmt\.Println\b/.test(text)) {
+      return 'go';
+    }
+    if (/\bprintf\(|\bscanf\(|\b#include <stdio.h>/.test(text)) {
+      return 'c';
     }
 
     return 'unknown';
@@ -199,7 +276,28 @@ export class GFGParser extends PlatformParser {
   }
 
   protected normalizeLanguage(raw: string): Language {
-    return GFG_LANG_MAP[raw.toLowerCase().trim()] ?? 'unknown';
+    const normalized = raw.toLowerCase().trim();
+    if (!normalized) return 'unknown';
+
+    // Remove compiler metadata and suffixes like "(GCC 9.2)", "[GNU]", "– g++", etc.
+    const cleaned = normalized
+      .replace(/\(.*?\)/g, '')
+      .replace(/\[.*?\]/g, '')
+      .replace(/–.*$/g, '')
+      .replace(/—.*$/g, '')
+      .replace(/[^a-z0-9+#]+/g, ' ')
+      .trim();
+
+    const direct = GFG_LANG_MAP[cleaned];
+    if (direct) return direct;
+
+    const tokenMatch = cleaned.match(/^(c\+\+|cpp|python\s*3|python\s*2|python|py|typescript|ts|javascript|js|java|go|golang|rust|kotlin|swift|php|ruby|scala|dart|csharp|c#|c)\b/);
+    if (tokenMatch) {
+      const token = tokenMatch[1].replace(/\s+/g, ' ');
+      return GFG_LANG_MAP[token as keyof typeof GFG_LANG_MAP] ?? 'unknown';
+    }
+
+    return 'unknown';
   }
 
   private formatSlugToTitle(slug: string): string {

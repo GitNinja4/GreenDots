@@ -1,4 +1,4 @@
-import { P as PlatformParser, s as startObserver } from './base-content-DgcSsXLc.js';
+import { P as PlatformParser, s as startObserver } from './base-content-DTIpmTeA.js';
 
 const HR_LANG_MAP = {
   "c++": "cpp",
@@ -53,15 +53,14 @@ class HackerRankParser extends PlatformParser {
     const successSelectors = [
       ".congratulations-message",
       ".result-state-pass",
-      '[class*="success"][class*="result"]',
-      '[class*="solved"]',
-      ".challenges-list-view-item.solved"
+      '[class*="success"][class*="result"]'
     ];
     for (const sel of successSelectors) {
-      if (document.querySelector(sel)) return true;
+      const el = document.querySelector(sel);
+      if (this.isVisibleElement(el)) return true;
     }
-    const scoreEl = document.querySelector('.score-container, [class*="score"]');
-    if (scoreEl) {
+    const scoreEl = document.querySelector(".score-container");
+    if (this.isVisibleElement(scoreEl)) {
       const text = scoreEl.textContent ?? "";
       const m = text.match(/(\d+)\s*\/\s*(\d+)/);
       if (m && m[1] === m[2] && parseInt(m[1]) > 0) return true;
@@ -74,7 +73,8 @@ class HackerRankParser extends PlatformParser {
       if (!slugMatch) return null;
       const slug = slugMatch[1];
       const titleEl = document.querySelector(".challenge-heading h1, .challenge-name h1") || document.querySelector('[class*="challengeTitle"]') || document.querySelector('[class*="challenge-name"]') || document.querySelector("h1") || document.querySelector("title");
-      const title = (titleEl?.textContent?.trim() ?? this.formatSlugToTitle(slug)).replace(/\s*[-|]\s*HackerRank.*$/i, "").trim();
+      const rawTitle = (titleEl?.textContent?.trim() ?? this.formatSlugToTitle(slug)).replace(/\s*[-|]\s*HackerRank.*$/i, "").trim();
+      const title = rawTitle.replace(/^\d+\.\s*/, "").replace(/^#\s*/, "").trim();
       const language = this.detectLanguage(document, url);
       const code = this.extractCode(document);
       const diffEl = document.querySelector(".difficulty-block") || document.querySelector('[class*="difficulty"]') || document.querySelector('[class*="score"]');
@@ -84,6 +84,7 @@ class HackerRankParser extends PlatformParser {
       return {
         platformSubmissionId: `${slug}-${Date.now()}`,
         problemTitle: title,
+        platformProblemId: this.extractPlatformProblemId(rawTitle),
         problemSlug: slug,
         problemUrl: `https://www.hackerrank.com/challenges/${slug}/problem`,
         platform: this.platformId,
@@ -191,4 +192,4 @@ class HackerRankParser extends PlatformParser {
 const hackerRankParser = new HackerRankParser();
 
 startObserver(hackerRankParser);
-//# sourceMappingURL=hackerrank.ts-Bj2FzqKp.js.map
+//# sourceMappingURL=hackerrank.ts-bcAJG9R4.js.map

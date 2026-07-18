@@ -18,6 +18,8 @@ export interface Submission {
   problemId: string;
   /** Problem title */
   problemTitle: string;
+  /** Problem number/ID on the platform */
+  platformProblemId?: string;
   /** Problem slug */
   problemSlug: string;
   /** Problem URL */
